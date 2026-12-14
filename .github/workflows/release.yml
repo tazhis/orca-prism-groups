@@ -2,52 +2,123 @@ name: Publish Prism Groups
 on:
   push:
     branches: [main]
-    paths: [prism_groups.py]
+    paths: [prism_groups.py, .github/workflows/release.yml]
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish an existing stable release from its version tag
+        type: boolean
+        default: false
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: prism-release-${{ github.sha }}
+  group: prism-release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  release:
-    if: github.ref == 'refs/heads/main'
+  check:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plugin.outputs.tag }}
+      create: ${{ steps.plugin.outputs.create }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Validate plugin and extract version
-        shell: bash
+      - id: plugin
+        name: Check version, package and release state
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python3 -m py_compile prism_groups.py
-          python3 - <<'PY'
-          import os, pathlib, re, tomllib
+          tag=$(python3 - <<'PY'
+          import pathlib, re, tomllib
           lines = pathlib.Path('prism_groups.py').read_text(encoding='utf8').splitlines()
           header = '\n'.join(line[2:] for line in lines[1:lines.index('# ///')])
-          version = tomllib.loads(header)['tool']['orcaslicer']['plugin']['version']
-          if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
-              raise ValueError('Expected X.Y.Z')
-          with open(os.environ['GITHUB_ENV'], 'a') as env:
-              print('TAG=v' + version, file=env)
+          plugin = tomllib.loads(header)['tool']['orcaslicer']['plugin']
+          if plugin['name'] != 'Prism Groups' or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', plugin['version']):
+              raise ValueError('Unexpected plugin name or version')
+          print('v' + plugin['version'])
           PY
-      - name: Publish new version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "$TAG is already published"
-            exit 0
-          fi
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG already exists without a release. Check the tag before publishing."
+          )
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          mkdir package
+          cp prism_groups.py package/prism_groups_any.py
+          sha256sum package/prism_groups_any.py
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "Tag does not match plugin version" >&2
             exit 1
           fi
-          notes=(--generate-notes)
-          if [[ -f "releases/$TAG.md" ]]; then
-            notes=(--notes-file "releases/$TAG.md")
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$GITHUB_EVENT_NAME" == push && "$tag" != "$latest" ]]; then
+            test "$(printf '%s\n' "$tag" "$latest" | sort -V | tail -1)" = "$tag"
+            echo "create=true" >> "$GITHUB_OUTPUT"
+          else
+            gh release view "$tag" --json tagName,isDraft,isPrerelease
           fi
+  release:
+    needs: check
+    if: github.event_name == 'push' && needs.check.outputs.create == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Create GitHub release and start Orca publishing at the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG"; then
+            echo "Tag already exists" >&2
+            exit 1
+          else
+            test "$?" = 2
+          fi
+          notes=(--generate-notes)
+          if [[ -f "releases/$TAG.md" ]]; then notes=(--notes-file "releases/$TAG.md"); fi
           gh release create "$TAG" prism_groups.py --target "$GITHUB_SHA" --title "Prism Groups $TAG" "${notes[@]}"
+          # Releases created by GITHUB_TOKEN do not emit another workflow run.
+          gh workflow run release.yml --ref "$TAG" -f publish=true
+  orca:
+    needs: check
+    if: >-
+      github.ref_type == 'tag' &&
+      ((github.event_name == 'release' && !github.event.release.prerelease) ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish stable version to Orca Cloud
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_URL: https://api.orcaslicer.com/api/v1/plugin-publish/plugins/5cad1e14-86dd-4897-bd9a-b2f7b7e0c974/releases
+        run: |
+          set -euo pipefail
+          release=$(gh release view "$GITHUB_REF_NAME" --json body,isDraft,isPrerelease)
+          jq -e '(.isDraft or .isPrerelease) | not' <<< "$release" >/dev/null
+          metadata=$(jq -c --arg version "${GITHUB_REF_NAME#v}" '{version:$version, changelog:((.body // "")[0:4000])}' <<< "$release")
+          mkdir package
+          cp prism_groups.py package/prism_groups_any.py
+          token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=orcacloud" | jq -er .value)
+          echo "::add-mask::$token"
+          status=$(curl -sS -o response.json -w '%{http_code}' \
+            -H "Authorization: Bearer $token" --form-string "metadata=$metadata" \
+            -F "files=@package/prism_groups_any.py" "$PUBLISH_URL")
+          if [[ "$status" != 201 ]]; then
+            echo "Orca Cloud publish failed (HTTP $status)" >&2
+            exit 1
+          fi
+          jq -c '{version, level: .security.level}' response.json
