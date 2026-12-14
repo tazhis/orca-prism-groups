@@ -2,7 +2,7 @@
 
 Turn a curved mesh into regions you can paint with your project filaments. Start with broad groups, refine individual features, and export a painted 3MF copy. The original triangles stay intact.
 
-[Download Prism Groups v0.4.0](https://github.com/tazhis/orca-prism-groups/releases/download/v0.4.0/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
+[Download Prism Groups v0.4.1](https://github.com/tazhis/orca-prism-groups/releases/download/v0.4.1/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
 
 | Face groups | Four-color preview |
 | --- | --- |
@@ -17,8 +17,8 @@ The Pocket Owl demo uses separate mesh shells. Connected surfaces rely on curvat
 3. Open Prism Groups and choose the object. Increase Detail and click **Rebuild groups** to isolate smaller features. Rebuilding resets manual boundaries but preserves paint assignments.
 4. Drag to orbit, right-drag to pan, and scroll to zoom. Click a group and Shift-click to include more. Use **Merge selected** or **Split in two**. For a split, click two different faces of one group.
 5. Choose a project filament to assign it. **Paint preview** shows assigned colors. Gray indicates untouched faces.
-6. **Save groups** replaces one local checkpoint for the same mesh and filament list. **Restore groups** loads it. The editable groups stay local.
-7. **Save painted 3MF copy** writes a separate project. Open the displayed path as a project and check filament mapping and Slice Preview before printing.
+6. Edits autosave locally. Wait for the autosave confirmation before closing Orca. **Save groups** keeps an independent checkpoint. **Restore groups** loads it.
+7. **Save 3MF with groups** writes a separate project even without paint. With assignments the button reads **Save painted 3MF + groups**. Open the displayed path as a project and check filament mapping and Slice Preview before printing.
 
 ## Nested face groups
 
@@ -26,7 +26,7 @@ The Pocket Owl demo uses separate mesh shells. Connected surfaces rely on curvat
 - Select a child and repeat to refine it. **Split in two** also creates children.
 - **Collapse** restores the whole parent including sibling branches, keeping current colors on individual faces. Manual and automatic merges stay within one parent.
 - **Lock selected** prevents edits, including collapse of an ancestor. Unlock protected groups before rebuilding the whole model.
-- **Save groups** stores hierarchy, locks and colors locally. Previous flat checkpoints still load. The 3MF export contains paint assignments, not the editable tree.
+- **Save groups** stores hierarchy, locks and colors locally. Previous flat checkpoints still load. Prism also embeds the editable tree in exported copies. Reopen the file as a project in Prism Groups. Other tools and ordinary slicer saves may discard custom metadata. Keep the original Prism export.
 
 ## Merge small groups
 
@@ -41,7 +41,7 @@ The selected area appears beside the face count. Only groups with a direct neigh
 - **Highlight** shows candidates in pink. Select a candidate to see the target in mint.
 - **Next** focuses a candidate. **Merge picked** applies only selected suggestions.
 - **Merge all** applies one pass. **Undo** reverses that pass. A higher threshold can reduce the available targets.
-- Use **3D** to reset the camera. Save groups separately if you want to resume.
+- Use **3D** to reset the camera. Use Save groups for an explicit checkpoint.
 
 ## Scope
 

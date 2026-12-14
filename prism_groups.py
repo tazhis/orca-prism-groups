@@ -5,7 +5,7 @@
 # [tool.orcaslicer.plugin]
 # name = "Prism Groups"
 # description = "Segment curved meshes into editable face groups and assign project filaments."
-# version = "0.4.0"
+# version = "0.4.1"
 # ///
 
 import json
@@ -233,39 +233,134 @@ def paint(mesh,mask,allowed):
     return edits
 
 
+def project_scope(path,oid):
+    return hashlib.sha256(str((str(path or ''),oid)).encode()).hexdigest()[:20]
+
+
+def geometry_key(mesh,topology):
+    # Independent of project filenames, plate position, paint and material slots.
+    key=hashlib.sha256(topology.encode())
+    for _,_,_,data,_ in mesh:
+        start=data.index(b'<vertices')
+        key.update(data[start:data.index(b'</vertices>',start)])
+    return key.hexdigest()
+
+
+def check_session(raw,count,slots):
+    if not 5*count<=len(raw)<=29*count or (len(raw)-5*count)%8:
+        raise PaintError('Invalid group data size.')
+    if set(raw[4*count:5*count])-{0}-slots:
+        raise PaintError('Invalid group assignments.')
+    ids=memoryview(raw)[:4*count].cast('I')
+    if not all(ids) or max(ids)>=4294967295:
+        raise PaintError('Invalid group IDs.')
+    tree=memoryview(raw)[5*count:].cast('I')
+    if any(tree[i] and not 0<tree[i+1]<tree[i] for i in range(0,len(tree),2)):
+        raise PaintError('Invalid parent IDs.')
+    return raw
+
+
+def pack_session(msg,count,slots):
+    labels=base64.b64decode(msg['labels'],validate=True)
+    mask=base64.b64decode(msg['mask'],validate=True)
+    if len(labels)!=4*count or len(mask)!=count:raise PaintError('Invalid session size.')
+    return check_session(labels+mask+base64.b64decode(msg.get('tree',''),validate=True),count,slots)
+
+
+def inflate(data,count):
+    decoder=zlib.decompressobj()
+    raw=decoder.decompress(data,29*count+1)
+    if not decoder.eof:raise PaintError('Damaged session.')
+    return raw
+
+
+def atomic_save(path,packed):
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
+        tmp.write(packed)
+    Path(tmp.name).replace(path)
+
+
+def read_member(z,key,count):
+    name='Metadata/PrismGroups/'+key+'.json'
+    if name not in z.namelist():return
+    if z.getinfo(name).file_size>40*count+2048:raise PaintError('Invalid embedded groups.')
+    return base64.b64decode(json.loads(z.read(name))['session'],validate=True)
+
+
+def from_project(z,plater,key,count):
+    blob=read_member(z,key,count)
+    if blob:return blob
+    # The host's temporary export may omit plugin-specific metadata.
+    source=Path(plater.project_path() or '')
+    if source.is_absolute() and source.suffix.lower()=='.3mf' and source.is_file():
+        with ZipFile(source) as original:return read_member(original,key,count)
+
+
 class Studio:
     def __init__(self,storage):
         self.storage=Path(storage)
         self.storage.mkdir(exist_ok=True,parents=True)
-        self.loaded=None
         self.cache=None
 
+    def session_file(self,draft=False):
+        return self.storage/(self.cache[4]+('-'+self.cache[6]+'.draft' if draft else '.groups'))
+
+    def resume(self,z,plater,manual=False):
+        oid,stamp,count,legacy,key,colors,scope=self.cache
+        path=self.session_file()
+        old=self.storage/(legacy+'.groups')
+        draft=self.session_file(True)
+        places=[path,old,draft] if manual else [draft,path,old]
+        if not manual and not draft.exists():
+            try:
+                embedded=from_project(z,plater,key,count)
+            except (OSError,BadZipFile,PermissionError):
+                embedded=None
+            if embedded:places.insert(1,embedded)
+        for item in places:
+            if isinstance(item,bytes):
+                data=item
+                origin='project'
+            else:
+                if not item.is_file():continue
+                data=item.read_bytes()
+                origin='autosave' if item==draft else 'local save'
+            if item==old:
+                raw=inflate(data,count)
+                changed=False
+            else:
+                if data[:4]!=b'PG01':raise PaintError('Unknown Prism Groups format.')
+                raw=inflate(data[36:],count)
+                changed=data[4:36]!=colors
+                if changed:
+                    raw=raw[:4*count]+bytes(count)+raw[5*count:]
+            check_session(raw,count,{f['id'] for f in self.fs})
+            note='Restored groups from '+origin+'.'
+            if changed:note+=' Filament list changed. Saved slot assignments skipped.'
+            return dict(saved=base64.b64encode(raw).decode(),note=note)
+        if manual:raise PaintError('No local groups saved for this mesh.')
+        return {}
+
     def handle(self,msg):
+        if msg.get('action')=='draft':
+            try:
+                if not self.cache or msg.get('key')!=self.cache[4] or msg.get('object')!=self.cache[0]:
+                    raise PaintError('Model changed.')
+                raw=pack_session(msg,self.cache[2],{f['id'] for f in self.fs})
+                atomic_save(self.session_file(True),b'PG01'+self.cache[5]+zlib.compress(raw,2))
+                return {'draft':msg['serial'],'key':self.cache[4]}
+            except Exception as e:return {'draft':msg.get('serial',0),'key':msg.get('key'),'error':str(e)}
         try:
             action=msg['action']
             if action in ('save','restore'):
                 if not self.cache or self.cache[0]!=msg['object']:
                     raise PaintError('Refresh the model first.')
-                count=self.cache[2]
-                path=self.storage/(self.cache[3]+'.groups')
-                if action=='save':
-                    labels=base64.b64decode(msg['labels'],validate=True)
-                    mask=base64.b64decode(msg['mask'],validate=True)
-                    if len(labels)!=4*count or len(mask)!=count:raise PaintError('Invalid session size.')
-                    raw=labels+mask+base64.b64decode(msg.get('tree',''),validate=True)
-                else:
-                    if not path.exists():raise PaintError('No groups saved for this exact mesh and filament list.')
-                    decoder=zlib.decompressobj()
-                    raw=decoder.decompress(path.read_bytes(),29*count+1)
-                    if not decoder.eof:raise PaintError('Damaged session.')
-                if not 5*count<=len(raw)<=29*count or (len(raw)-5*count)%8 or set(raw[4*count:5*count])-{0}-{f['id'] for f in self.fs}:
-                    raise PaintError('Invalid session.')
-                if action=='save':
-                    tmp=path.with_suffix('.tmp')
-                    tmp.write_bytes(zlib.compress(raw,2))
-                    tmp.replace(path)
-                    return {'ok':'Saved groups and assignments locally for this mesh and filament list.'}
-                return {'saved':base64.b64encode(raw).decode()}
+                if action=='restore':return self.resume(None,None,True)
+                raw=pack_session(msg,self.cache[2],{f['id'] for f in self.fs})
+                packed=b'PG01'+self.cache[5]+zlib.compress(raw,2)
+                atomic_save(self.session_file(),packed)
+                atomic_save(self.session_file(True),packed)
+                return {'ok':'Saved groups locally. '+str(self.session_file()),'checkpoint':True}
             plater=orca.host.plater()
             if not plater.model().objects():raise PaintError("Add an object and a filament in Prepare, then refresh.")
             with tempfile.TemporaryDirectory(dir=self.storage,ignore_cleanup_errors=True) as tmp:
@@ -289,14 +384,27 @@ class Studio:
                         key=hashlib.sha256(result['mesh'].encode())
                         key.update(result['topology'].encode())
                         key.update(str(fs).encode())
-                        self.cache=(oid,stamp,result['count'],key.hexdigest())
+                        geo=geometry_key(mesh,result['topology'])
+                        colors=hashlib.sha256(str(fs).encode()).digest()
+                        scope=project_scope(plater.project_path(),oid)
+                        self.cache=(oid,stamp,result['count'],key.hexdigest(),geo,colors,scope)
+                        result['key']=geo
+                        try:result.update(self.resume(z,plater))
+                        except Exception as e:result['warning']='Could not restore groups. '+str(e)
                         return result
                     if action!='apply' or not self.cache:raise PaintError('Load a model first.')
                     if self.cache[:2]!=(oid,stamp):raise PaintError('Model changed. Refresh before exporting.')
                     mask=base64.b64decode(msg['mask'],validate=True)
                     if len(mask)!=self.cache[2]:raise PaintError('Invalid face count.')
-                    edits=paint(mesh,mask,{f['id'] for f in fs if 1<=f['id']<=32})
+                    slots={f['id'] for f in fs if 1<=f['id']<=32}
+                    edits=paint(mesh,mask,slots) if any(mask) else {}
                     changes={}
+                    packed=None
+                    if 'labels' in msg:
+                        raw=pack_session(msg,self.cache[2],slots)
+                        packed=b'PG01'+self.cache[5]+zlib.compress(raw,2)
+                        changes['Metadata/PrismGroups/'+self.cache[4]+'.json']=json.dumps({'session':base64.b64encode(packed).decode()}).encode()
+                    elif not edits:raise PaintError('No group data. Refresh the model.')
                     for path,patches in edits.items():
                         raw=z.read(path)
                         for start,end,b in sorted(patches,reverse=True):raw=raw[:start]+b+raw[end:]
@@ -304,7 +412,13 @@ class Studio:
                     name=Path(plater.project_path() or 'Model').stem or 'Model'
                     result=write_copy(z,self.storage/(name+'.3mf'),changes,'groups')
 
-            return {'ok':'Saved a new 3MF. Open as project and check Slice Preview. '+str(result)}
+            if packed:
+                try:
+                    atomic_save(self.session_file(True),packed)
+                    backup=self.storage/(self.cache[4]+'-'+project_scope(result,oid)+'.draft')
+                    atomic_save(backup,packed)
+                except OSError:return {'ok':'3MF saved, local backup unavailable. '+str(result)}
+            return {'ok':'Saved a 3MF copy with editable Prism groups. '+str(result),'checkpoint':True}
         except Exception as e:
             return {'error':str(e) or 'Could not read this model. Refresh and try again.'}
 
@@ -331,7 +445,7 @@ PAGE = r'''<!doctype html><html lang="en"><meta charset="UTF-8"><style>
 <button id="run" class="wide">Rebuild groups</button>
 <small>Higher detail separates smaller features. Rebuilding keeps assigned colors and resets manual boundaries.</small></section>
 <section><h3>02 &nbsp; FACE GROUPS</h3>
-<div id="summary"></div>
+<div id="summary"></div><small id="draftInfo" role="status"></small>
 <div id="hierarchy" class="muted" style="margin-bottom:7px"></div>
 <button class="wide on" id="subdivide">Subdivide selected</button>
 <div class="row" style="margin:7px 0"><button id="collapse">Collapse</button><button id="lock">Lock selected</button></div>
@@ -353,9 +467,9 @@ PAGE = r'''<!doctype html><html lang="en"><meta charset="UTF-8"><style>
 <div id="swatches"></div>
 <button id="erase" class="wide">Remove assignment</button>
 <small>Click a slot to paint selected groups. Group colors are guides. Gray in Paint preview means unchanged.</small>
-<button id="apply" class="wide" disabled>Save painted 3MF copy</button>
-<small>Only assigned faces change. Save groups separately to resume editing. Open the copy as a project.</small></section>
-<div class="row" style="margin-top:9px"><button id="stash" title="Replace the local checkpoint for this exact mesh and filament list">Save groups</button><button id="restore">Restore groups</button></div><small>One local save per mesh and filament list. Restore can be undone.</small></aside></div></main>
+<button id="apply" class="wide" disabled>Save 3MF with groups</button>
+<small>No paint required. Reopen the copy as a project in Prism Groups. Orca’s own Save As may strip group data.</small></section>
+<div class="row" style="margin-top:9px"><button id="stash" title="Save an explicit checkpoint independently of autosave">Save groups</button><button id="restore">Restore groups</button></div><small>Save groups keeps a separate checkpoint. Restore groups loads it.</small></aside></div></main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id),cv=$('view'),ctx=cv.getContext('2d');
@@ -365,7 +479,7 @@ const palette=[0x51cbbd,0xf6b777,0x9c98fa,0xf07d94,0x82c4f9,0xd2e68a,0xde93df,0x
 let lastLabels,colors=[],guide=new Map();
 function status(text='',err=false){$('status').textContent=text;$('status').className=err?'err':''}
 function send(action,extra={}){
- if(busy)return;busy=true;status();document.querySelector('.layout').inert=true;$('object').disabled=true;$('refresh').disabled=true;$('busy').textContent=({mesh:'Preparing the 3D surface…',list:'Reading the current plate…',save:'Saving groups…',restore:'Loading groups…',apply:'Writing paint into a new 3MF…'})[action];
+ if(busy)return;busy=true;status();document.querySelector('.layout').inert=true;$('object').disabled=true;$('refresh').disabled=true;$('busy').textContent=({mesh:'Preparing the 3D surface…',list:'Reading the current plate…',save:'Saving groups…',restore:'Loading groups…',apply:'Saving editable groups in a new 3MF…'})[action];
  $('apply').disabled=true;orca.postMessage({action,object:Number($('object').value),...extra})
 }
 function encode(arr){let s='';for(let i=0;i<arr.length;i+=24576)s+=String.fromCharCode(...arr.subarray(i,i+24576));return btoa(s)}
@@ -636,7 +750,8 @@ function update(){
  let painted=0,marked=0,selectedArea=0;for(let i=0;i<n;i++){if(mask[i])painted++;if(selected.has(labels[i])){marked++;selectedArea+=graph.area[i]*.5}}
  $('stat').textContent=n.toLocaleString()+' faces  ·  '+groupCount.toLocaleString()+' groups  ·  '+(100*painted/n).toFixed(1)+'% assigned';
  $('summary').textContent=selected.size+' selected · '+marked.toLocaleString()+(marked===1?' face':' faces')+(marked?' · '+formatArea(selectedArea)+' mm²':'');
- $('merge').disabled=selected.size<2;$('undo').disabled=!historyStack.length;$('apply').disabled=!painted||busy;
+ $('merge').disabled=selected.size<2;$('undo').disabled=!historyStack.length;$('apply').disabled=!n||busy;
+ $('apply').textContent=painted?'Save painted 3MF + groups':'Save 3MF with groups';
  $('erase').disabled=!marked;$('clear').disabled=!marked;
  $('colors').classList.toggle('on',paintView);$('groups').classList.toggle('on',!paintView);
  $('split').classList.toggle('on',split);$('pick').classList.toggle('on',!split);
@@ -778,7 +893,20 @@ function loadTree(raw){
  }
 }
 
+let modelKey='',draftTimer=0,serial=0;
+function groupData(){return {tree:treeData(),labels:encode(new Uint8Array(labels.buffer,labels.byteOffset,labels.byteLength)),mask:encode(mask)}}
+function scheduleDraft(){
+ if(!modelKey)return;
+ const ticket=++serial;
+ clearTimeout(draftTimer);
+ $('draftInfo').textContent='Saving groups…';
+ draftTimer=setTimeout(()=>{
+  if(ticket!==serial||!n)return;
+  orca.postMessage({action:'draft',object:Number(current),key:modelKey,serial:ticket,...groupData()})
+ },550)
+}
 function save(){
+ scheduleDraft();
  lastLabels=null;
  dirty=true;historyStack.push([labels.slice(),mask.slice(),new Set(selected),paintView,new Map(parents),new Set(locks),nextId]);
  if(historyStack.length>10)historyStack.shift()
@@ -812,7 +940,7 @@ $('merge').onclick=()=>{
  for(let i=0;i<n;i++)if(selected.has(labels[i]))labels[i]=id;
  pruneTree();selected=new Set([id]);mode(false)
 };
-$('undo').onclick=()=>{if(historyStack.length){[labels,mask,selected,paintView,parents,locks,nextId]=historyStack.pop();lastLabels=null;mode(false)}};
+$('undo').onclick=()=>{if(historyStack.length){dirty=true;scheduleDraft();[labels,mask,selected,paintView,parents,locks,nextId]=historyStack.pop();lastLabels=null;mode(false)}};
 $('erase').onclick=()=>assign(0);$('clear').onclick=()=>{selected.clear();mode(false)};
 $('split').onclick=()=>mode(true);$('pick').onclick=()=>mode(false);
 $('colors').onclick=()=>{$('highlight').checked=false;paintView=true;update()};$('groups').onclick=()=>{paintView=false;update()};
@@ -839,18 +967,26 @@ cv.onpointerup=e=>{
 };
 cv.onpointercancel=cv.onlostpointercapture=()=>drag=null;
 cv.onwheel=e=>{e.preventDefault();zoom=Math.min(15,Math.max(.3,zoom*Math.exp(-e.deltaY*.001)));render()};
-$('stash').onclick=()=>send('save',{tree:treeData(),labels:encode(new Uint8Array(labels.buffer)),mask:encode(mask)});
+$('stash').onclick=()=>send('save',groupData());
 $('restore').onclick=()=>send('restore');
-$('apply').onclick=()=>send('apply',{mask:encode(mask)});
+$('apply').onclick=()=>send('apply',groupData());
 function discard(){return !dirty||confirm('Discard this session’s face groups and assignments?')}
 $('refresh').onclick=()=>{if(discard())send('list')};
 $('object').onchange=()=>{if(discard())send('mesh');else $('object').value=current};
 function receive(m){
+ if(m.draft!==undefined){
+  if(m.key===modelKey&&m.draft===serial){
+   $('draftInfo').textContent=m.error?'Autosave failed. Use Save groups.':'Groups autosaved locally';
+   if(!m.error)dirty=false
+  }
+  return
+ }
  clearInterval(retry);
  busy=false;$('object').disabled=$('refresh').disabled=false;$('busy').textContent='';
  const layout=document.querySelector('.layout');
  if(m.error){status(m.error,true);$('object').value=current;layout.inert=!n;if(n)update();return}
  if(m.project){
+  clearTimeout(draftTimer);serial++;modelKey='';
   project=m.project;n=0;dirty=false;
   $('object').replaceChildren(...project.objects.map(o=>new Option(o.name,o.id)));
   $('swatches').replaceChildren();colors=[];
@@ -863,6 +999,7 @@ function receive(m){
   $('height').textContent=project.height+' mm';send('mesh');return
  }
  if(m.mesh){
+  clearTimeout(draftTimer);serial++;modelKey=m.key||'';$('draftInfo').textContent='';
   current=$('object').value;verts=unpack(m.mesh,Float32Array);n=m.count;
   priorPaint=m.prior?unpack(m.prior,Uint8Array):new Uint8Array(n);
   $('highlight').checked=false;mask=new Uint8Array(n);historyStack=[];dirty=false;selected.clear();paintView=false;split=false;first=-1;
@@ -875,10 +1012,11 @@ function receive(m){
   panX=panY=0;zoom=1;resize()
  }
  if(m.saved){
-  save();let raw=unpack(m.saved,Uint8Array);
-  labels=new Uint32Array(raw.buffer,0,n).slice();mask=raw.slice(4*n,5*n);loadTree(raw);selected.clear();paintView=false;mode(false);status('Restored saved groups.')
+  if(!m.mesh)save();let raw=unpack(m.saved,Uint8Array);
+  labels=new Uint32Array(raw.buffer,0,n).slice();mask=raw.slice(4*n,5*n);loadTree(raw);selected.clear();paintView=false;mode(false);status(m.note||'Restored saved groups.')
  }
- if(m.ok){status(m.ok);dirty=!m.ok.startsWith('Saved groups')}
+ if(m.warning)status(m.warning,true);
+ if(m.ok){status(m.ok);if(m.checkpoint)dirty=false}
  layout.inert=false;update()
 }
 new ResizeObserver(resize).observe($('scene'));
