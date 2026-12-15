@@ -2,7 +2,7 @@
 
 Turn a curved mesh into regions you can paint with your project filaments. Start with broad groups, refine individual features, and export a painted 3MF copy. The original triangles stay intact.
 
-[Download Prism Groups v0.7.0](https://github.com/tazhis/orca-prism-groups/releases/download/v0.7.0/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
+[Download Prism Groups v0.7.1](https://github.com/tazhis/orca-prism-groups/releases/download/v0.7.1/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
 
 | Face groups | Four-color preview |
 | --- | --- |
@@ -82,3 +82,11 @@ Prism Paint and Prism Groups use the same controls while the model view is activ
 On macOS, use Command for Undo and Save. While editing a file name, the field keeps its own keyboard controls. Escape in the save dialog cancels the dialog.
 
 Left drag rotates. Shift-click adds or removes a group. Escape returns to Select.
+
+## Maintenance and licensing
+
+GitHub uses `prism_groups.py`. Orca Cloud receives the same file as `prism_groups_any.py`. The publishing workflow only changes the package filename. Install one copy.
+
+Run `python -m unittest discover -s tests` and `python tools/check_core.py` from the repository root. Each plugin remains a standalone script. Pass the path to the other plugin as an argument to the checker to compare the shared functions. Apply common fixes on both sides and verify the same digest before updating both copies of `tests/core.sha256`.
+
+See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for the MIT terms on original Prism code and exceptions for adapted material.

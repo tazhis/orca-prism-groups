@@ -1,8 +1,9 @@
 name: Publish Prism Groups
 on:
+  pull_request:
   push:
     branches: [main]
-    paths: [prism_groups.py, .github/workflows/release.yml]
+    paths: [prism_groups.py, "tests/**", "tools/**", .github/workflows/release.yml]
   release:
     types: [published]
 permissions:
@@ -11,6 +12,18 @@ concurrency:
   group: prism-release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  macos:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -v
   check:
     runs-on: ubuntu-latest
     outputs:
@@ -19,6 +32,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check shared engine and run regression tests
+        run: |
+          python tools/check_core.py
+          python -m unittest discover -s tests -v
       - id: plugin
         name: Check version, package and release state
         env:
@@ -45,7 +65,7 @@ jobs:
             exit 1
           fi
   orca:
-    needs: check
+    needs: [check, macos]
     if: github.event_name == 'release' && github.ref_type == 'tag' && !github.event.release.prerelease
     runs-on: ubuntu-latest
     permissions:
