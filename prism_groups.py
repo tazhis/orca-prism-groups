@@ -5,7 +5,7 @@
 # [tool.orcaslicer.plugin]
 # name = "Prism Groups"
 # description = "Segment curved meshes into editable face groups and assign project filaments."
-# version = "0.6.0"
+# version = "0.7.0"
 # ///
 
 import json
@@ -625,6 +625,11 @@ class Studio:
 
 PAGE = r'''<!doctype html><html lang="en"><meta charset="UTF-8"><style>
 *{box-sizing:border-box}body{margin:0;background:#191b20;color:#f4f6fa;font:13px "Segoe UI",sans-serif;--edge:#3c4049;--mint:#6ce0cb}main{max-width:1550px;margin:auto;padding:18px}header,.row{display:flex;align-items:center;gap:8px}header{margin-bottom:14px}h1{font-size:20px;letter-spacing:-.5px;margin:0 12px 0 0}header:before{content:'';width:26px;height:25px;background:linear-gradient(115deg,#55d9de 20%,#e8f277 40%,#fc9b83 60%,#bf7ff0 80%);clip-path:polygon(50% 0,100% 100%,0 100%)}button,select{font:inherit;color:inherit;background:#30343c;border:1px solid var(--edge);border-radius:7px;padding:8px;cursor:pointer;min-width:0}button:hover{border-color:var(--mint)}button:disabled{opacity:.45;cursor:default}.on{background:#184742;color:#9dfff0;border-color:#4ca99b}input{accent-color:var(--mint);min-width:0}.grow,header select{flex:1}.layout{display:grid;grid-template-columns:minmax(280px,1fr) 330px;gap:14px}.viewer,aside{border:1px solid var(--edge);border-radius:13px;overflow:hidden;background:#23262c}.viewer{position:sticky;top:10px;height:calc(100vh - 125px);min-height:400px;max-height:900px;display:flex;flex-direction:column}.tools{padding:10px;flex-wrap:wrap}.tools button{flex:1}.scene{position:relative;flex:1;overflow:hidden;background:radial-gradient(ellipse at 50% 45%,#373c49,#1c1e24)}canvas{display:block;width:100%;height:100%;position:absolute;touch-action:none;cursor:grab}#ring{display:none;border:1px solid white;box-shadow:0 0 0 1px #1118;border-radius:100%;pointer-events:none;position:absolute;transform:translate(-50%,-50%)}#tip{padding:10px 13px;color:#c3c8d1;min-height:44px}aside{padding:15px}section+section{margin-top:13px;border-top:1px solid var(--edge);padding-top:12px}h3{font-size:12px;margin:0 0 8px;color:#c9cfd8;letter-spacing:.45px}small,.muted{color:#acb5c4;line-height:1.45}#swatches{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:9px 0}.chip{display:flex;gap:7px;align-items:center;text-align:left;font-size:12px}.dot{width:24px;height:24px;flex:none;border-radius:50%;display:grid;place-items:center;border:1px solid #fff4;font-weight:700;color:white;text-shadow:0 1px 4px #000,0 0 3px black}.chip small{font-size:10px}#ramp{height:30px;border-radius:6px;margin:9px 0;background:#363943}.wide{width:100%}#apply{background:#72e2cd;color:#142b2b;font-weight:700;padding:11px;margin-top:12px}#status{margin:10px 0;color:var(--mint);overflow-wrap:anywhere}#status.err{color:#ffb09d}label{display:flex;align-items:center;gap:5px}#angle{width:125px}#radius{width:94px}#stat{position:absolute;bottom:12px;left:14px;color:#ddd;pointer-events:none}#undo{margin-left:auto}#busy{color:#ffd489}#msg{padding:7px 0;font-size:12px}#hint{margin-top:7px}#height{white-space:nowrap}#active{max-width:150px}@media(max-width:860px){main{padding:8px}.layout{gap:7px;grid-template-columns:minmax(245px,1fr) 277px}aside{padding:10px}button,select{padding:6px}.tools{gap:4px}#height{display:none}}@media(max-width:560px){.layout{display:block}.viewer{position:relative;height:420px;top:0}aside{margin-top:10px}}
+#tip{padding:7px 12px 2px;min-height:0;font-size:12px;line-height:1.4}
+.viewer .navHelp{font-size:12px;line-height:1.55;color:#b8c3ce;padding:3px 12px 9px}
+#view:focus{outline:none}#view:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+.viewer .scene{min-height:110px}
+@media(max-width:860px){.viewer .navHelp{font-size:11px;padding:3px 8px 6px}.viewer{min-height:540px}}
 </style><main>
 <header><h1>Prism Groups</h1><select id="object" aria-label="Model"></select><small id="height"></small><button id="refresh">Refresh</button></header>
 <div id="busy" role="status"></div><div id="loading" hidden style="margin:8px 0"><progress id="progress" max="100" style="width:min(65%,460px);accent-color:#6ce0cb"></progress> <button id="cancelLoad">Cancel loading</button></div><div id="status" role="status"></div>
@@ -638,7 +643,7 @@ PAGE = r'''<!doctype html><html lang="en"><meta charset="UTF-8"><style>
 <div class="layout"><div class="viewer">
 <div class="row tools"><button id="pick" class="on">Select</button><button id="split">Split in two</button><button id="front">Front</button><button id="home">3D</button><button id="undo">Undo</button></div>
 <div class="scene" id="scene"><canvas id="view"></canvas><span id="stat"></span></div>
-<div id="tip"></div></div>
+<div id="tip"></div><div class="navHelp">Shift + drag to rotate · Right-drag to pan · Scroll to zoom<br>F Front &nbsp; · &nbsp; Home 3D &nbsp; · &nbsp; Esc Exit tool &nbsp; · &nbsp; <span id="keyUndo"></span> Undo &nbsp; · &nbsp; <span id="keySave"></span> Save</div></div>
 <aside>
 <section><h3>01 &nbsp; AUTO SEGMENT</h3>
 <label>Detail <input type="range" id="detail" min="0" max="100" value="60"><output id="level">60</output></label>
@@ -1115,7 +1120,7 @@ function update(){
  $('erase').disabled=!marked;$('clear').disabled=!marked;
  $('colors').classList.toggle('on',paintView);$('groups').classList.toggle('on',!paintView);
  $('split').classList.toggle('on',split);$('pick').classList.toggle('on',!split);
- $('tip').textContent=split?(first<0?'Click the first feature to keep together.':'Click a different feature in this group. Select cancels.'):'Click a group · Shift-click for more · Drag to orbit · Right-drag to pan · Wheel to zoom';
+ $('tip').textContent=split?(first<0?'Click the first feature to keep together.':'Click a different feature in this group. Esc cancels.'):'Click to select a group · Shift-click to add or remove groups.';
  treeControls();draw()
 }
 // A leaf owns faces. Internal IDs remain reserved until collapse.
@@ -1306,28 +1311,83 @@ $('split').onclick=()=>mode(true);$('pick').onclick=()=>mode(false);
 $('colors').onclick=()=>{$('highlight').checked=false;paintView=true;update()};$('groups').onclick=()=>{paintView=false;update()};
 $('detail').oninput=()=>$('level').value=$('detail').value;
 $('run').onclick=()=>{if(locks.size)return;save();labels=segment(+$('detail').value);resetTree();selected.clear();paintView=false;mode(false)};
+// Shared Prism navigation. Keep camera gestures separate from editing tools.
 let panX=0,panY=0;
-function reset(a,b){yaw=a;pitch=b;panX=panY=0;zoom=1;render()}
-$('front').onclick=()=>reset(0,0);$('home').onclick=()=>reset(-.32,.22);
+function resetCamera(front=false){
+ if(!n||busy)return;
+ yaw=front?0:-.32;pitch=front?0:.22;panX=panY=0;zoom=1;
+ if(restoreTimer)finishMotion();else render()
+}
+function beginCamera(e){
+ return {id:e.pointerId,cx:e.clientX,cy:e.clientY,pan:e.button!==0,moved:false}
+}
+function moveCamera(e,state){
+ const dx=e.clientX-state.cx,dy=e.clientY-state.cy;
+ if(!state.moved&&Math.hypot(dx,dy)<3)return;
+ state.moved=true;state.cx=e.clientX;state.cy=e.clientY;
+ if(state.pan){
+  const box=cv.getBoundingClientRect();
+  panX+=dx*W/box.width;panY+=dy*H/box.height
+ }else{
+  yaw+=dx*.009;pitch=Math.max(-Math.PI,Math.min(Math.PI,pitch+dy*.009))
+ }
+ previewMotion()
+}
+function zoomBy(scale){
+ if(!n||busy)return;
+ zoom=Math.min(15,Math.max(.3,zoom*scale));previewMotion();
+ if(n>500000){clearTimeout(restoreTimer);restoreTimer=setTimeout(finishMotion,160)}
+}
 cv.oncontextmenu=e=>e.preventDefault();
+cv.onwheel=e=>{
+ e.preventDefault();
+ const unit=e.deltaMode===1?16:e.deltaMode===2?cv.clientHeight:1;
+ zoomBy(Math.exp(-e.deltaY*unit*.001))
+};
+cv.tabIndex=0;cv.setAttribute('aria-label','3D model');
+const viewFront=$('front'),view3D=$('home');
+viewFront.onclick=()=>resetCamera(true);view3D.onclick=()=>resetCamera();
+const modKey=/Mac/i.test(navigator.platform)?'⌘':'Ctrl+';
+$('keyUndo').textContent=modKey+'Z';$('keySave').textContent=modKey+'S';
+for(const [el,description,key] of [[viewFront,'Front view','F'],[view3D,'Reset 3D view','Home'],[$('undo'),'Undo',modKey+'Z'],[$('apply'),'Save 3MF as…',modKey+'S']]){
+ el.title=description+' ('+key+')';
+ el.setAttribute('aria-keyshortcuts',key.replace('Ctrl+','Control+').replace('⌘','Meta+'))
+}
+window.addEventListener('keydown',e=>{
+ if(e.defaultPrevented||e.isComposing||e.altKey||(e.shiftKey&&e.code!=="Equal")||busy||!n||drag||
+    $('saveAs').open||e.target.closest?.('input:not([type=range]):not([type=checkbox]),textarea,select,[contenteditable]'))return;
+ let run;
+ if(e.ctrlKey||e.metaKey){
+  if(e.code==='KeyZ')run=()=>$('undo').click();
+  if(e.code==='KeyS')run=()=>$('apply').click()
+ }else{
+  if(e.code==='Home')run=()=>view3D.click();
+  if(e.code==='KeyF')run=()=>viewFront.click();
+  if(e.code==='Escape')run=()=>{mode(false)};
+  if(e.code==='Equal'||e.code==='NumpadAdd')run=()=>zoomBy(1.2);
+  if(e.code==='Minus'||e.code==='NumpadSubtract')run=()=>zoomBy(1/1.2)
+ }
+ if(!run)return;
+ e.preventDefault();e.stopPropagation();
+ if(!e.repeat||/^(Equal|Minus|NumpadAdd|NumpadSubtract)$/.test(e.code))run()
+},true);
+
 cv.onpointerdown=e=>{
+ if(!n||busy||drag||e.button>2||!e.isPrimary)return;
  if(restoreTimer)finishMotion();
- cv.setPointerCapture(e.pointerId);let [x,y]=coords(e);drag={x,y,startX:x,startY:y,pan:e.button!==0,moved:false}
+ e.preventDefault();cv.focus({preventScroll:true});cv.setPointerCapture(e.pointerId);
+ drag=beginCamera(e)
 };
-cv.onpointermove=e=>{
- if(!drag)return;
- let [x,y]=coords(e),dx=x-drag.x,dy=y-drag.y;
- if(!drag.moved&&Math.hypot(x-drag.startX,y-drag.startY)<3)return;
- drag.moved=true;
- if(drag.pan){panX+=dx;panY+=dy}else{yaw+=dx*.009;pitch=Math.max(-Math.PI,Math.min(Math.PI,pitch+dy*.009))}
- drag.x=x;drag.y=y;previewMotion()
-};
+cv.onpointermove=e=>{if(drag?.id===e.pointerId)moveCamera(e,drag)};
 cv.onpointerup=e=>{
- if(drag&&!drag.pan&&!drag.moved){let [x,y]=coords(e);choose(hit[Math.floor(y)*W+Math.floor(x)]??-1,e.shiftKey)}
- if(drag?.moved)finishMotion();drag=null
+ if(drag?.id!==e.pointerId)return;
+ if(!drag.pan&&!drag.moved){let [x,y]=coords(e);choose(hit[Math.floor(y)*W+Math.floor(x)]??-1,e.shiftKey)}
+ if(drag.moved)finishMotion();drag=null
 };
-cv.onpointercancel=cv.onlostpointercapture=()=>{if(drag?.moved)finishMotion();drag=null};
-cv.onwheel=e=>{e.preventDefault();zoom=Math.min(15,Math.max(.3,zoom*Math.exp(-e.deltaY*.001)));previewMotion();if(n>500000){clearTimeout(restoreTimer);restoreTimer=setTimeout(finishMotion,160)}};
+cv.onpointercancel=cv.onlostpointercapture=e=>{
+ if(drag?.id!==e.pointerId)return;
+ if(drag.moved)finishMotion();drag=null
+};
 $('stash').onclick=()=>send('save',groupData());
 $('restore').onclick=()=>send('restore');
 $('apply').onclick=openSave;
@@ -1443,7 +1503,7 @@ function receive(m){
   for(let i=0;i<n;i++)for(let j=0;j<3;j++)centers[3*i+j]=(verts[9*i+j]+verts[9*i+3+j]+verts[9*i+6+j])/3;
   graph=surface(unpack(m.topology,Uint32Array));labels=segment(+$('detail').value);resetTree();
   }
-  panX=panY=0;zoom=1;resize()
+  yaw=-.32;pitch=.22;panX=panY=0;zoom=1;resize()
  }
  if(m.saved){
   if(!m.mesh)save();let raw=unpack(m.saved,Uint8Array);

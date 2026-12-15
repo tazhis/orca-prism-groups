@@ -2,7 +2,7 @@
 
 Turn a curved mesh into regions you can paint with your project filaments. Start with broad groups, refine individual features, and export a painted 3MF copy. The original triangles stay intact.
 
-[Download Prism Groups v0.6.0](https://github.com/tazhis/orca-prism-groups/releases/download/v0.6.0/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
+[Download Prism Groups v0.7.0](https://github.com/tazhis/orca-prism-groups/releases/download/v0.7.0/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
 
 | Face groups | Four-color preview |
 | --- | --- |
@@ -63,3 +63,22 @@ Browser tests covered synthetic curved grids up to 10 million triangles. A separ
 Each 3MF export opens a Save As dialog. The starting folder is the project folder, or your home folder for an untitled plate. Click **Browse folder** to explore subfolders, use **Parent** to move up, or paste a full folder path. Choose a name and click **Save 3MF**. OrcaSlicer may ask for folder access. If needed, choose **Plugin folder** instead.
 
 Prism adds the .3mf extension and protects existing files. Cancel or press Escape to return to editing. Autosave and **Save local checkpoint** keep working in plugin storage.
+
+## View controls and shortcuts
+
+Prism Paint and Prism Groups use the same controls while the model view is active.
+
+| Action | Mouse or keyboard |
+| --- | --- |
+| Rotate with any tool | Shift + left drag |
+| Pan | Right or middle drag |
+| Zoom | Scroll wheel or + / − |
+| Reset 3D view | Home |
+| Front view | F |
+| Return to the default tool | Escape |
+| Undo an edit | Ctrl+Z |
+| Save a 3MF copy | Ctrl+S |
+
+On macOS, use Command for Undo and Save. While editing a file name, the field keeps its own keyboard controls. Escape in the save dialog cancels the dialog.
+
+Left drag rotates. Shift-click adds or removes a group. Escape returns to Select.
