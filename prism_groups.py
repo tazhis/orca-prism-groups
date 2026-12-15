@@ -5,7 +5,7 @@
 # [tool.orcaslicer.plugin]
 # name = "Prism Groups"
 # description = "Segment curved meshes into editable face groups and assign project filaments."
-# version = "0.5.0"
+# version = "0.5.1"
 # ///
 
 import json
@@ -132,7 +132,9 @@ def write_copy(archive, source, changes, label="groups"):
 
 def point(p,m):
     x,y,z=p
-    return tuple(x*m[i]+y*m[i+3]+z*m[i+6]+m[i+9] for i in range(3))
+    return (x*m[0]+y*m[3]+z*m[6]+m[9],
+            x*m[1]+y*m[4]+z*m[7]+m[10],
+            x*m[2]+y*m[5]+z*m[8]+m[11])
 
 def parts(z,project,oid,stream=False,budget=None):
     cfg,model,fs,objects=project
@@ -166,10 +168,17 @@ def parts(z,project,oid,stream=False,budget=None):
         for match in re.finditer(rb'<object\b[^>]*\bid=["\x27](\d+)["\x27][^>]*>.*?</object>',raw,re.S):
             if match[1].decode()!=key:continue
             data=match[0]
+            simple=re.compile(rb'<vertex\s+x="([^"]+)"\s+y="([^"]+)"\s+z="([^"]+)"\s*/?>')
             def vertices():
                 for v in re.finditer(rb'<vertex\s+[^>]*>',data):
-                    attr=dict(re.findall(rb'([xyz])="([^"]+)"',v[0]))
-                    yield point(point(tuple(float(attr[i]) for i in (b'x',b'y',b'z')),local),build)
+                    xyz=simple.fullmatch(v[0])
+                    if xyz:
+                        coord=(float(xyz[1]),float(xyz[2]),float(xyz[3]))
+                    else:
+                        attr=dict(re.findall(rb'([xyz])="([^"]+)"',v[0]))
+                        coord=(float(attr[b'x']),float(attr[b'y']),float(attr[b'z']))
+                    if local!=IDENTITY:coord=point(coord,local)
+                    yield coord if build==IDENTITY else point(coord,build)
             if budget:
                 estimated=data.count(b'<triangle ')*375+data.count(b'<vertex ')*180
                 budget-=estimated

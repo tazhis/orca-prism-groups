@@ -2,7 +2,7 @@
 
 Turn a curved mesh into regions you can paint with your project filaments. Start with broad groups, refine individual features, and export a painted 3MF copy. The original triangles stay intact.
 
-[Download Prism Groups v0.5.0](https://github.com/tazhis/orca-prism-groups/releases/download/v0.5.0/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
+[Download Prism Groups v0.5.1](https://github.com/tazhis/orca-prism-groups/releases/download/v0.5.1/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
 
 | Face groups | Four-color preview |
 | --- | --- |

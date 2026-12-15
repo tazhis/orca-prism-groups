@@ -5,12 +5,6 @@ on:
     paths: [prism_groups.py, .github/workflows/release.yml]
   release:
     types: [published]
-  workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish an existing stable release from its version tag
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -21,7 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.plugin.outputs.tag }}
-      create: ${{ steps.plugin.outputs.create }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,47 +44,9 @@ jobs:
             echo "Tag does not match plugin version" >&2
             exit 1
           fi
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          if [[ "$GITHUB_EVENT_NAME" == push && "$tag" != "$latest" ]]; then
-            test "$(printf '%s\n' "$tag" "$latest" | sort -V | tail -1)" = "$tag"
-            echo "create=true" >> "$GITHUB_OUTPUT"
-          else
-            gh release view "$tag" --json tagName,isDraft,isPrerelease
-          fi
-  release:
-    needs: check
-    if: github.event_name == 'push' && needs.check.outputs.create == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Create GitHub release and start Orca publishing at the tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.check.outputs.tag }}
-        run: |
-          set -euo pipefail
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG"; then
-            echo "Tag already exists" >&2
-            exit 1
-          else
-            test "$?" = 2
-          fi
-          notes=(--generate-notes)
-          if [[ -f "releases/$TAG.md" ]]; then notes=(--notes-file "releases/$TAG.md"); fi
-          gh release create "$TAG" prism_groups.py --target "$GITHUB_SHA" --title "Prism Groups $TAG" "${notes[@]}"
-          # Releases created by GITHUB_TOKEN do not emit another workflow run.
-          gh workflow run release.yml --ref "$TAG" -f publish=true
   orca:
     needs: check
-    if: >-
-      github.ref_type == 'tag' &&
-      ((github.event_name == 'release' && !github.event.release.prerelease) ||
-       (github.event_name == 'workflow_dispatch' && inputs.publish))
+    if: github.event_name == 'release' && github.ref_type == 'tag' && !github.event.release.prerelease
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -119,6 +74,7 @@ jobs:
             -F "files=@package/prism_groups_any.py" "$PUBLISH_URL")
           if [[ "$status" != 201 ]]; then
             echo "Orca Cloud publish failed (HTTP $status)" >&2
+            jq -r '.error.code? // empty' response.json | grep -E '^[a-zA-Z0-9_-]{1,80}$' || true
             exit 1
           fi
           jq -c '{version, level: .security.level}' response.json
