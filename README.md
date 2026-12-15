@@ -2,7 +2,7 @@
 
 Turn a curved mesh into regions you can paint with your project filaments. Start with broad groups, refine individual features, and export a painted 3MF copy. The original triangles stay intact.
 
-[Download Prism Groups v0.5.1](https://github.com/tazhis/orca-prism-groups/releases/download/v0.5.1/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
+[Download Prism Groups v0.6.0](https://github.com/tazhis/orca-prism-groups/releases/download/v0.6.0/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
 
 | Face groups | Four-color preview |
 | --- | --- |
@@ -17,7 +17,7 @@ The Pocket Owl demo uses separate mesh shells. Connected surfaces rely on curvat
 3. Open Prism Groups and choose the object. Increase Detail and click **Rebuild groups** to isolate smaller features. Rebuilding resets manual boundaries but preserves paint assignments.
 4. Drag to orbit, right-drag to pan, and scroll to zoom. Click a group and Shift-click to include more. Use **Merge selected** or **Split in two**. For a split, click two different faces of one group.
 5. Choose a project filament to assign it. **Paint preview** shows assigned colors. Gray indicates untouched faces.
-6. Edits autosave locally. Wait for the autosave confirmation before closing Orca. **Save groups** keeps an independent checkpoint. **Restore groups** loads it.
+6. Edits autosave locally. Wait for the autosave confirmation before closing Orca. **Save local checkpoint** keeps an independent checkpoint. **Restore groups** loads it.
 7. **Save 3MF with groups** writes a separate project even without paint. With assignments the button reads **Save painted 3MF + groups**. Open the displayed path as a project and check filament mapping and Slice Preview before printing.
 
 ## Nested face groups
@@ -26,7 +26,7 @@ The Pocket Owl demo uses separate mesh shells. Connected surfaces rely on curvat
 - Select a child and repeat to refine it. **Split in two** also creates children.
 - **Collapse** restores the whole parent including sibling branches, keeping current colors on individual faces. Manual and automatic merges stay within one parent.
 - **Lock selected** prevents edits, including collapse of an ancestor. Unlock protected groups before rebuilding the whole model.
-- **Save groups** stores hierarchy, locks and colors locally. Previous flat checkpoints still load. Prism also embeds the editable tree in exported copies. Reopen the file as a project in Prism Groups. Other tools and ordinary slicer saves may discard custom metadata. Keep the original Prism export.
+- **Save local checkpoint** stores hierarchy, locks and colors locally. Previous flat checkpoints still load. Prism also embeds the editable tree in exported copies. Reopen the file as a project in Prism Groups. Other tools and ordinary slicer saves may discard custom metadata. Keep the original Prism export.
 
 ## Merge small groups
 
@@ -41,7 +41,7 @@ The selected area appears beside the face count. Only groups with a direct neigh
 - **Highlight** shows candidates in pink. Select a candidate to see the target in mint.
 - **Next** focuses a candidate. **Merge picked** applies only selected suggestions.
 - **Merge all** applies one pass. **Undo** reverses that pass. A higher threshold can reduce the available targets.
-- Use **3D** to reset the camera. Use Save groups for an explicit checkpoint.
+- Use **3D** to reset the camera. Use Save local checkpoint for an explicit checkpoint.
 
 ## Scope
 
@@ -57,3 +57,9 @@ Large meshes now load in batches with progress and a Cancel loading button. An e
 The memory check uses available physical memory where supported and a browser memory estimate. On Windows the plugin reads the system memory counters with GlobalMemoryStatusEx. The estimate cannot guarantee that every file fits. Save the plate before loading a large object. Initial Orca export, some editing operations and final 3MF writing can still take time and cannot be cancelled from the loading panel.
 
 Browser tests covered synthetic curved grids up to 10 million triangles. A separate 3MF round-trip test verified original geometry and unchanged unselected faces on a 1,048,576-triangle grid. These tests used a simulated host. Real-world performance depends on mesh complexity, available memory and the embedded browser.
+
+## Choosing where to save
+
+Each 3MF export opens a Save As dialog. The starting folder is the project folder, or your home folder for an untitled plate. Click **Browse folder** to explore subfolders, use **Parent** to move up, or paste a full folder path. Choose a name and click **Save 3MF**. OrcaSlicer may ask for folder access. If needed, choose **Plugin folder** instead.
+
+Prism adds the .3mf extension and protects existing files. Cancel or press Escape to return to editing. Autosave and **Save local checkpoint** keep working in plugin storage.
