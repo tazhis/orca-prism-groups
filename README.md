@@ -2,7 +2,7 @@
 
 Turn a curved mesh into regions you can paint with your project filaments. Start with broad groups, refine individual features, and export a painted 3MF copy. The original triangles stay intact.
 
-[Download Prism Groups v0.4.1](https://github.com/tazhis/orca-prism-groups/releases/download/v0.4.1/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
+[Download Prism Groups v0.5.0](https://github.com/tazhis/orca-prism-groups/releases/download/v0.5.0/prism_groups.py) · [Report an issue](https://github.com/tazhis/orca-prism-groups/issues)
 
 | Face groups | Four-color preview |
 | --- | --- |
@@ -45,6 +45,15 @@ The selected area appears beside the face count. Only groups with a direct neigh
 
 ## Scope
 
-Segmentation uses smoothed surface normals, curvature and distance along the mesh. It cannot infer semantic boundaries on smooth surfaces. Separate shells may need manual merging. The preview accepts up to one million triangles. Make shared instances independent before editing.
+Segmentation uses smoothed surface normals, curvature and distance along the mesh. It cannot infer semantic boundaries on smooth surfaces. Separate shells may need manual merging. Make shared instances independent before editing.
 
 Processing stays local and requires no external Python dependencies. Tested on ten meshes in a simulated host, with additional user feedback from OrcaSlicer. Check Slice Preview before printing.
+
+
+## Dense models
+
+Large meshes now load in batches with progress and a Cancel loading button. An estimate of available memory replaces the fixed one-million-triangle limit. While you orbit, the viewer displays sampled points and restores the full surface when you stop. Export keeps the original triangles. Compact edge indexing reduces memory use during segmentation. Existing group saves remain compatible.
+
+The memory check uses available physical memory where supported and a browser memory estimate. On Windows the plugin reads the system memory counters with GlobalMemoryStatusEx. The estimate cannot guarantee that every file fits. Save the plate before loading a large object. Initial Orca export, some editing operations and final 3MF writing can still take time and cannot be cancelled from the loading panel.
+
+Browser tests covered synthetic curved grids up to 10 million triangles. A separate 3MF round-trip test verified original geometry and unchanged unselected faces on a 1,048,576-triangle grid. These tests used a simulated host. Real-world performance depends on mesh complexity, available memory and the embedded browser.
