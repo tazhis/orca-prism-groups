@@ -5,7 +5,7 @@
 # [tool.orcaslicer.plugin]
 # name = "Prism Groups"
 # description = "Segment curved meshes into editable face groups and assign project filaments."
-# version = "0.7.1"
+# version = "0.7.2"
 # ///
 
 import json
@@ -561,6 +561,18 @@ class Studio:
 
     def handle(self,msg):
         action=msg.get('action')
+        # A slow plate export can leave retry requests queued behind the first list.
+        if action=='list' and msg.get('request'):
+            if msg['request']==getattr(self,'list_request',None):
+                return {'duplicate':True}
+            self.list_request=msg['request']
+        if action in ('apply','save','restore','draft') and self.cache:
+            oid,_,_,_,key,_,_=self.cache
+            if msg.get('key',key)!=key or msg.get('object') not in (None,'',0,'0',oid,str(oid)):
+                result={'error':'This selection belongs to another model. Return to the loaded model.'}
+                if action=='draft':result.update(draft=msg.get('serial',0),key=msg.get('key'))
+                return result
+            msg=dict(msg,object=oid)
         if action in ('saveOptions','browseFolder'):return save_browser(self,msg)
         if action=='draft':return self.process_one(msg)
         if action=='cancel':
@@ -644,7 +656,7 @@ class Studio:
                         colors=hashlib.sha256(str(fs).encode()).digest()
                         scope=project_scope(plater.project_path(),oid)
                         self.cache=(oid,stamp,result['count'],legacy,geo,colors,scope)
-                        result['key']=geo
+                        result.update(key=geo,object=oid)
                         try:result.update(self.resume(z,plater))
                         except Exception as e:result['warning']='Could not restore groups. '+error_message(e)
                         return result
@@ -905,12 +917,17 @@ function finishMotion(){
  if(n>500000&&!busy)render()
 }
 
+let listRequest='',requestNumber=0;
+const pageToken=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
 function send(action,extra={}){
+ if(busy)return;
+ if(action==='list')extra.request=listRequest=pageToken+'-'+(++requestNumber);
  if(action==='mesh'&&!busy){
   stopped=false;resetLarge();showProgress('Reading model…');extra={stream:true,heap:memoryHint()}
  }
  if(busy)return;busy=true;status();document.querySelector('.layout').inert=true;$('object').disabled=true;$('refresh').disabled=true;$('busy').textContent=({mesh:'Preparing the 3D surface…',list:'Reading the current plate…',save:'Saving groups…',restore:'Loading groups…',apply:'Saving editable groups in a new 3MF…'})[action];
- $('apply').disabled=true;orca.postMessage({action,object:Number($('object').value),...extra})
+ const bound=['save','restore','apply'].includes(action);
+ $('apply').disabled=true;orca.postMessage({action,object:Number(bound?current:$('object').value),...(bound?{key:modelKey}:{}),...extra})
 }
 function encode(arr){if(arr.toBase64)return arr.toBase64();let s='';for(let i=0;i<arr.length;i+=24576)s+=String.fromCharCode(...arr.subarray(i,i+24576));return btoa(s)}
 function unpack(str,Type){
@@ -1519,6 +1536,7 @@ function handleSaveReply(m){
 }
 
 function receive(m){
+ if(m.duplicate)return;
  if(handleSaveReply(m))return;
  if(m.draft===undefined){
   if(m.progress||m.streamed||stopped){
@@ -1536,10 +1554,10 @@ function receive(m){
  clearInterval(retry);
  busy=false;$('object').disabled=$('refresh').disabled=false;$('busy').textContent='';
  const layout=document.querySelector('.layout');
- if(m.error){status(m.error,true);$('object').value=current;layout.inert=!n;if(n)update();return}
+ if(m.error){status(m.error,true);if(current)$('object').value=current;layout.inert=!n;if(n)update();return}
  if(m.project){
   clearTimeout(draftTimer);serial++;modelKey='';
-  project=m.project;n=0;dirty=false;
+  project=m.project;n=0;dirty=false;current='';
   $('object').replaceChildren(...project.objects.map(o=>new Option(o.name,o.id)));
   $('swatches').replaceChildren();colors=[];
   for(let f of project.spools){
@@ -1552,7 +1570,8 @@ function receive(m){
  }
  if(m.mesh){
   clearTimeout(draftTimer);serial++;modelKey=m.key||'';$('draftInfo').textContent='';
-  current=$('object').value;
+  current=String(m.object);
+  $('object').value=current;
   if(m.prepared){
    $('highlight').checked=false;mask=new Uint8Array(n);historyStack=[];dirty=false;selected.clear();paintView=false;split=false;first=-1;
    if(m.saved)labels=new Uint32Array(n);resetTree()
@@ -1580,7 +1599,7 @@ function receive(m){
 new ResizeObserver(resize).observe($('scene'));
 document.querySelector('.layout').inert=true;
 let tries=0;
-const retry=setInterval(()=>{if(project||++tries>24){clearInterval(retry);return}if(window.orca&&busy)orca.postMessage({action:'list'})},1500);
+const retry=setInterval(()=>{if(project||++tries>24){clearInterval(retry);return}if(window.orca&&busy&&listRequest)orca.postMessage({action:'list',request:listRequest})},1500);
 function connect(){if(window.orca){orca.onMessage(receive);send('list')}else if(++tries<80)setTimeout(connect,150);else status('Reload Prism Groups in OrcaSlicer.',true)}
 connect();
 </script></html>

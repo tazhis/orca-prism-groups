@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     permissions:
       contents: read
     steps:
