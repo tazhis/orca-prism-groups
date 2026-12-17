@@ -4,7 +4,7 @@ import ast
 import hashlib
 from pathlib import Path
 
-NAMES = """enabled metadata transform save_destination save_browser write_copy point parts
+NAMES = """enabled metadata transform save_destination save_browser write_copy point component_path component_refs scoped_key save_mesh_edits parts
 triangle_indices vertices_of code snapshot mesh_stamp error_message mac_available_memory
 memory_budget inflate rewrite_faces""".split()
 ROOT = Path(__file__).resolve().parents[1]
